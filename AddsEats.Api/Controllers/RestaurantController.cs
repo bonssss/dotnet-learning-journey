@@ -83,6 +83,7 @@ namespace AddsEats.Api.Controllers
         /// </summary>
         /// <returns>A list of active restaurant summaries.</returns>
         /// <response code="200">The active restaurants were returned.</response>
+        [Authorize(Roles = "Customer")]
         [HttpGet("active")]
         [ProducesResponseType(typeof(List<RestaurantDTO>), StatusCodes.Status200OK)]
         public ActionResult<List<RestaurantDTO>> GetActiveRestaurants()
