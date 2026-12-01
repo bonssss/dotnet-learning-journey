@@ -8,8 +8,35 @@ using AddsEats.Api.Services.RestaurantServices;
 
 public class OrderServices(IRestaurantServices restaurantServices) : IOrderServices
 {
-    private static readonly List<Order> _orders = new List<Order>();
-    private static int _nextId = 1;
+    private static readonly List<Order> _orders = new List<Order>()
+    {
+    new Order 
+    {
+        Id = 1,
+        RestaurantId = 1,
+        MenuItemId = 1,
+        CustomerName = "bonsa",
+        CustomerId = "1",
+        CustomerPhone = "0911111111",
+        DeliveryAddress = "Addis Ababa",
+        Quantity = 2,
+        TotalAmount = 200,
+        OrderDate = DateTime.UtcNow
+    },
+    new Order{
+        Id = 2,
+        RestaurantId = 2,
+        MenuItemId = 2,
+        CustomerName = "melese",
+        CustomerId = "2",
+        CustomerPhone = "0922222222",
+        DeliveryAddress = "Addis Ababa",
+        Quantity = 3,
+        TotalAmount = 300,
+        OrderDate = DateTime.UtcNow
+    }
+    };
+    private static int _nextId = 3;
     private static readonly object _lock = new();
 
     public Order? GetOrderById(int id)
@@ -20,7 +47,7 @@ public class OrderServices(IRestaurantServices restaurantServices) : IOrderServi
         }
     }
 
-    public Result<Order> CreateOrder(CreateOrderDTO newOrder)
+    public Result<Order> CreateOrder(CreateOrderDTO newOrder, string customerId = "")
     {
         // 1. Verify restaurant exists from Restaurant DTO
         var restaurant = restaurantServices.GetById(newOrder.RestaurantId);
@@ -67,6 +94,7 @@ public class OrderServices(IRestaurantServices restaurantServices) : IOrderServi
         {
             RestaurantId = newOrder.RestaurantId,
             MenuItemId = newOrder.MenuItemId,
+            CustomerId = customerId,
             CustomerName = newOrder.CustomerName.Trim(),
             CustomerPhone = newOrder.CustomerPhone.Trim(),
             DeliveryAddress = newOrder.DeliveryAddress.Trim(),

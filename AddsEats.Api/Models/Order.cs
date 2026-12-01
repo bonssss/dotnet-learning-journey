@@ -25,6 +25,8 @@ namespace AddsEats.Api.Models
         /// </summary>
         public string CustomerName { get; set; } = string.Empty;
 
+        public string CustomerId { get; set; } = string.Empty;
+
         /// <summary>
         /// Customer's Ethiopian mobile number.
         /// </summary>

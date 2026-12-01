@@ -6,6 +6,6 @@ using AddsEats.Api.Common;
 
 public interface IOrderServices
 {
-    Result<Order> CreateOrder(CreateOrderDTO orderDto);
+    Result<Order> CreateOrder(CreateOrderDTO orderDto, string customerId = "");
     Order? GetOrderById(int id);
 }

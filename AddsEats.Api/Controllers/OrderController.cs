@@ -6,6 +6,8 @@ using AddsEats.Api.Models;
 using AddsEats.Api.Services.OrderServices;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using AddsEats.Api.Authorization;
+using System.Security.Claims;
 
 /// <summary>
 /// Place orders and retrieve their details. Totals are always computed on the server.
@@ -13,7 +15,8 @@ using Microsoft.AspNetCore.Authorization;
 [ApiController]
 [Route("api/[controller]")]
 [Produces("application/json")]
-public class OrderController(IOrderServices orderService) : ControllerBase
+public class OrderController(IOrderServices orderService, IAuthorizationService authorizationService) : ControllerBase
+
 {
     /// <summary>
     /// Returns a previously placed order by its id.
@@ -26,12 +29,17 @@ public class OrderController(IOrderServices orderService) : ControllerBase
     [HttpGet("{id}")]
     [ProducesResponseType(typeof(Order), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<Order> GetOrderById(int id)
+    public async Task<ActionResult<Order>> GetOrderById(int id)
     {
         var order = orderService.GetOrderById(id);
         if (order == null)
         {
             return NotFound(new { message = $"Order with ID {id} was not found." });
+        }
+        var result = await authorizationService.AuthorizeAsync(User, order, OrderOperation.Read);
+        if (!result.Succeeded)
+        {
+            return Forbid();
         }
         return Ok(order);
     }
@@ -50,7 +58,10 @@ public class OrderController(IOrderServices orderService) : ControllerBase
     [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
     public ActionResult<Order> CreateOrder([FromBody] CreateOrderDTO createOrderDto)
     {
-        var result = orderService.CreateOrder(createOrderDto);
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub")
+            ?? string.Empty;
+        var result = orderService.CreateOrder(createOrderDto, customerId);
         if (!result.IsSuccess)
         {
             return StatusCode(result.Error!.StatusCode, result.Error);

@@ -6,6 +6,7 @@ using AddsEats.Api.Services.UserServices;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Authorization;
 
 namespace AddsEats.Api.Controllers;
 
@@ -41,6 +42,7 @@ public class AuthController : ControllerBase
     /// <returns>A bearer token with its expiry time.</returns>
     /// <response code="200">Authentication succeeded.</response>
     /// <response code="400">The request is invalid or the credentials are wrong.</response>
+    [AllowAnonymous]
     [HttpPost("login")]
     [ProducesResponseType(typeof(LoginResponseDTO), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
