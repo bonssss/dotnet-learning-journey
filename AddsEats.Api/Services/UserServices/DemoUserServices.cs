@@ -17,10 +17,23 @@ public class DemoUserServices
             Id = 1,
             FullName = "bonsa",
             PhoneNumber = "0911111111",
-            Role = "Customer"
+            Role = "Customer",
+            IsVerified = true
         };
         customer.PasswordHash = hasher.HashPassword(customer, "123456");
         _users.Add(customer);
+
+
+         var customer2= new User
+        {
+            Id = 2,
+            FullName = "melese",
+            PhoneNumber = "0922222222",
+            Role = "Customer",
+            IsVerified = false
+        };
+        customer2.PasswordHash = hasher.HashPassword(customer2, "123456");
+        _users.Add(customer2);
     }
 
     /// <summary>

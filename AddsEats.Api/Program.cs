@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Authorization;
+using AddsEats.Api.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,7 @@ builder.Services.AddScoped<IMenuItemServices, MenuItemServices>();
 builder.Services.AddScoped<IRestaurantServices, RestaurantServices>();
 builder.Services.AddScoped<IOrderServices, OrderServices>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton<IAuthorizationHandler, OrderOwnerHandler>();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<DemoUserServices>();
@@ -58,6 +60,10 @@ builder.Services.AddAuthorization(options =>
 {
     // options.AddPolicy("Customer", policy => policy.RequireRole("Customer"));
     // options.AddPolicy("Admin", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("VerifiedCustomer",policy=>{
+        policy.RequireRole("Customer");
+        policy.RequireClaim("IsVerified","true");
+    });
 
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
