@@ -23,7 +23,8 @@ public class FileStorage : IFileStorage
         if (!File.Exists(fullPath))
         {
             return null;
-        }
-        return File.OpenRead(fullPath);
+        } 
+        Stream stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, true);
+        return stream;
     }
 }

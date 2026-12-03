@@ -6,6 +6,9 @@
 # dotenv files
 .env
 
+# runtime uploaded files
+AddsEats.Api/uploads/
+
 # User-specific files
 *.rsuser
 *.suo
