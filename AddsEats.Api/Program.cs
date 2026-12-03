@@ -17,6 +17,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using AddsEats.Api.Authorization;
+using AddsEats.Api.Services.FileServices;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,6 +37,7 @@ builder.Services.AddSingleton<IAuthorizationHandler, OrderOwnerHandler>();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<DemoUserServices>();
+builder.Services.AddScoped<IFileStorage, FileStorage>();
 
 var jwtSigningKey = builder.Configuration["Jwt:SigningKey"]
     ?? builder.Configuration["Jwt:Signingkey"]
