@@ -9,6 +9,9 @@
 # runtime uploaded files
 AddsEats.Api/uploads/
 
+# development email outbox
+AddsEats.Api/outbox/
+
 # User-specific files
 *.rsuser
 *.suo
