@@ -1,0 +1,10 @@
+ Order confirmed
+
+ Dear [[CustomerName]],
+
+ Thank you for your order! Your order #[[OrderId]] has been confirmed.
+
+ Total Amount: [[TotalAmount]]
+
+ Regards,
+ AddsEats Team

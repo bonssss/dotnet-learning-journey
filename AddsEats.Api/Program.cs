@@ -18,6 +18,7 @@ using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Authorization;
 using AddsEats.Api.Authorization;
 using AddsEats.Api.Services.FileServices;
+using AddsEats.Api.Services.NotificationServices;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,6 +39,9 @@ builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<DemoUserServices>();
 builder.Services.AddScoped<IFileStorage, FileStorage>();
+builder.Services.AddSingleton<EmailTemplateRenderer>();
+builder.Services.AddSingleton<IEmailSender, EmailSender>();
+builder.Services.AddScoped<OrderConfirmationEmailService>();
 
 var jwtSigningKey = builder.Configuration["Jwt:SigningKey"]
     ?? builder.Configuration["Jwt:Signingkey"]
