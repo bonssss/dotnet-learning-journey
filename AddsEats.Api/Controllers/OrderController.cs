@@ -1,73 +1,164 @@
+using System.Security.Claims;
+using AddsEats.Api.Authorization;
+using AddsEats.Api.Common;
+using AddsEats.Api.Constants;
+using AddsEats.Api.DTOs;
+using AddsEats.Api.Services.OrderServices;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
 namespace AddsEats.Api.Controllers;
 
-using AddsEats.Api.Common;
-using AddsEats.Api.DTOs;
-using AddsEats.Api.Models;
-using AddsEats.Api.Services.OrderServices;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Authorization;
-using AddsEats.Api.Authorization;
-using System.Security.Claims;
-
 /// <summary>
-/// Place orders and retrieve their details. Totals are always computed on the server.
+/// Place orders, list your orders, and manage the order lifecycle.
+/// Totals are always computed on the server.
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Authorize]
+[Route("api/orders")]
 [Produces("application/json")]
-public class OrderController(IOrderServices orderService, IAuthorizationService authorizationService) : ControllerBase
-
+public class OrderController(
+    IOrderServices orderService,
+    IAuthorizationService authorizationService) : ControllerBase
 {
     /// <summary>
-    /// Returns a previously placed order by its id.
+    /// Returns the caller's orders. Administrators see every order.
     /// </summary>
-    /// <param name="id">The order id.</param>
-    /// <returns>The stored order.</returns>
-    /// <response code="200">The order was found.</response>
-    /// <response code="404">No order exists with the given id.</response>
-    // [Authorize]
-    [HttpGet("{id}")]
-    [ProducesResponseType(typeof(Order), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<Order>> GetOrderById(int id)
+    [HttpGet]
+    [ProducesResponseType(typeof(PaginatedResult<OrderDTO>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PaginatedResult<OrderDTO>>> GetOrders(
+        [FromQuery] OrderQuery query,
+        CancellationToken cancellationToken)
     {
-        var order = orderService.GetOrderById(id);
-        if (order == null)
+        var customerId = User.IsInRole(Roles.Admin) ? null : GetCurrentUserId();
+        if (!User.IsInRole(Roles.Admin) && customerId is null)
         {
-            return NotFound(new { message = $"Order with ID {id} was not found." });
+            return Unauthorized(new Error("Unauthorized", "A valid user token is required.", 401));
         }
-        var result = await authorizationService.AuthorizeAsync(User, order, OrderOperation.Read);
-        if (!result.Succeeded)
-        {
-            return Forbid();
-        }
-        return Ok(order);
+
+        return Ok(await orderService.GetOrdersAsync(query, customerId, cancellationToken));
     }
 
     /// <summary>
-    /// Places a new order after validating the restaurant, menu item, and quantity.
+    /// Returns a previously placed order. Customers may only read their own orders.
     /// </summary>
-    /// <param name="createOrderDto">Order details; <c>TotalAmount</c> is ignored and recomputed server-side.</param>
-    /// <returns>The created order with its server-calculated total.</returns>
-    /// <response code="201">The order was created.</response>
-    /// <response code="400">Validation failed, e.g. inactive restaurant or mismatched menu item.</response>
-    /// <response code="404">The restaurant or menu item does not exist.</response>
+    [HttpGet("{id:int}")]
+    [ProducesResponseType(typeof(OrderDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<OrderDTO>> GetOrderById(int id, CancellationToken cancellationToken)
+    {
+        var order = await orderService.GetEntityAsync(id, cancellationToken);
+        if (order is null)
+        {
+            return NotFound(new Error("OrderNotFound", $"Order with ID {id} was not found.", 404));
+        }
+
+        var authorization = await authorizationService.AuthorizeAsync(User, order, OrderOperation.Read);
+        if (!authorization.Succeeded)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new Error(
+                "Forbidden",
+                "You can only read your own orders.",
+                403));
+        }
+
+        var dto = await orderService.GetByIdAsync(id, cancellationToken);
+        return Ok(dto);
+    }
+
+    /// <summary>
+    /// Places a new order after validating the restaurant and every menu item.
+    /// </summary>
     [HttpPost]
-    [ProducesResponseType(typeof(Order), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(OrderDTO), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(Error), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
-    public ActionResult<Order> CreateOrder([FromBody] CreateOrderDTO createOrderDto)
+    public async Task<ActionResult<OrderDTO>> CreateOrder(
+        [FromBody] CreateOrderDTO request,
+        CancellationToken cancellationToken)
     {
-        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? User.FindFirstValue("sub")
-            ?? string.Empty;
-        var result = orderService.CreateOrder(createOrderDto, customerId);
+        var customerId = GetCurrentUserId();
+        if (customerId is null)
+        {
+            return Unauthorized(new Error("Unauthorized", "A valid user token is required.", 401));
+        }
+
+        var result = await orderService.CreateOrderAsync(request, customerId.Value, cancellationToken);
         if (!result.IsSuccess)
         {
             return StatusCode(result.Error!.StatusCode, result.Error);
         }
 
-        var order = result.Value!;
-        return CreatedAtAction(nameof(GetOrderById), new { id = order.Id }, order);
+        return CreatedAtAction(nameof(GetOrderById), new { id = result.Value!.Id }, result.Value);
+    }
+
+    /// <summary>
+    /// Moves an order to a new lifecycle status. Requires the Admin role.
+    /// </summary>
+    [Authorize(Roles = Roles.Admin)]
+    [HttpPatch("{id:int}/status")]
+    [ProducesResponseType(typeof(OrderDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<OrderDTO>> UpdateOrderStatus(
+        int id,
+        [FromBody] UpdateOrderStatusDTO request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Status is null)
+        {
+            return BadRequest(new Error("ValidationFailed", "Status is required.", 400));
+        }
+
+        var result = await orderService.UpdateStatusAsync(id, request.Status.Value, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.Error!.StatusCode, result.Error);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Cancels one of the caller's orders while it is still cancellable.
+    /// </summary>
+    [HttpPost("{id:int}/cancel")]
+    [ProducesResponseType(typeof(OrderDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<OrderDTO>> CancelOrder(int id, CancellationToken cancellationToken)
+    {
+        var order = await orderService.GetEntityAsync(id, cancellationToken);
+        if (order is null)
+        {
+            return NotFound(new Error("OrderNotFound", $"Order with ID {id} was not found.", 404));
+        }
+
+        var authorization = await authorizationService.AuthorizeAsync(User, order, OrderOperation.Update);
+        if (!authorization.Succeeded)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new Error(
+                "Forbidden",
+                "You can only cancel your own orders.",
+                403));
+        }
+
+        var result = await orderService.CancelAsync(id, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.Error!.StatusCode, result.Error);
+        }
+
+        return Ok(result.Value);
+    }
+
+    private int? GetCurrentUserId()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub");
+
+        return int.TryParse(value, out var id) ? id : null;
     }
 }

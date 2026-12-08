@@ -36,10 +36,10 @@ This document details the eight middleware exercises implemented against the **A
 * **Observed Verification Logs:**
   ```text
   info: AddsEats.Api.Middleware.RequestTimingMiddleware[0]
-        [custom-corr-abc-123] HTTP GET /api/v1/menuitem responded 200 in 84ms
+        [custom-corr-abc-123] HTTP GET /api/menuitems responded 200 in 84ms
 
   info: AddsEats.Api.Middleware.RequestTimingMiddleware[0]
-        [93a02643-e4ff-4d3d-9ee4-66d6a4b20458] HTTP GET /api/v1/menuitem responded 200 in 2ms
+        [93a02643-e4ff-4d3d-9ee4-66d6a4b20458] HTTP GET /api/menuitems responded 200 in 2ms
 
   warn: AddsEats.Api.Middleware.RequestTimingMiddleware[0]
         [343dcdf7-5cfc-43d7-b20a-26e2df9ee9b4] HTTP GET /api/diagnostics/slow responded 200 in 1072ms (SLOW REQUEST)
@@ -50,7 +50,7 @@ This document details the eight middleware exercises implemented against the **A
 
 ## Exercise 4: `ApiKeyMiddleware` & Branch Mapping via `Map`
 * **File:** [`Middleware/ApiKeyMiddleware.cs`](file:///home/bonsa/Documents/dotnet-backend/AddsEats.Api/Middleware/ApiKeyMiddleware.cs)
-* **Goal:** Short-circuit with `401 Unauthorized` when `X-Api-Key` header is missing or invalid, applied exclusively to `/admin`.
+* **Goal:** Short-circuit with `401 Unauthorized` when `X-Api-Key` header is missing or invalid, applied exclusively to `/admin`. The branch then additionally requires an authenticated `Admin` JWT (defense in depth).
 * **Registration:**
   ```csharp
   app.Map("/admin", adminApp =>
@@ -58,6 +58,9 @@ This document details the eight middleware exercises implemented against the **A
       adminApp.UseMiddleware<ApiKeyMiddleware>();
       adminApp.Run(async context =>
       {
+          if (context.User.Identity?.IsAuthenticated != true) { /* 401 */ }
+          if (!context.User.IsInRole("Admin")) { /* 403 */ }
+
           context.Response.ContentType = "application/json";
           await context.Response.WriteAsJsonAsync(new
           {
@@ -67,6 +70,7 @@ This document details the eight middleware exercises implemented against the **A
       });
   });
   ```
+* **Configuration:** `Admin:ApiKey` is required outside Development. In Development, if it is missing, a random key is generated and logged at startup. Set it with `dotnet user-secrets set "Admin:ApiKey" "<key>"` or `Admin__ApiKey`.
 * **Observed Verification:**
   * Request `GET /admin` without header $\rightarrow$ `401 Unauthorized`:
     ```json
@@ -76,11 +80,13 @@ This document details the eight middleware exercises implemented against the **A
     ```json
     {"statusCode":401,"error":"Unauthorized","message":"Invalid API Key provided."}
     ```
-  * Request `GET /admin` with `-H "X-Api-Key: addseats-admin-secret-key"` $\rightarrow$ `200 OK`:
+  * Request `GET /admin` with the correct key but no JWT $\rightarrow$ `401 Unauthorized` (bearer token required).
+  * Request `GET /admin` with the correct key + a `Customer` JWT $\rightarrow$ `403 Forbidden` (Admin role required).
+  * Request `GET /admin` with the correct key + an `Admin` JWT (`0900000000` / `123456`) $\rightarrow$ `200 OK`:
     ```json
     {"status":"Success","message":"Welcome to the secure AddsEats Admin area."}
     ```
-  * Request `GET /api/v1/menuitem` without API key $\rightarrow$ `200 OK` (branching isolates `/admin` without impacting other endpoints).
+  * Request `GET /api/menuitems` without an API key but with a customer JWT $\rightarrow$ `200 OK` (branching isolates `/admin` without impacting other endpoints).
 
 ---
 
@@ -224,16 +230,49 @@ info: AddsEats.Api.Middleware.RequestTimingMiddleware[0]
 > **Middleware executes before MVC routing and model binding take place, meaning the selected action descriptor and the deserialized, strongly-typed arguments do not exist in the HttpContext yet.**
 
 ### Verification Log Sample:
-When calling `GET /api/v1/menuitem/1`:
+When calling `GET /api/menuitems/1`:
 ```text
 info: AddsEats.Api.Filters.AuditActionFilter[0]
       [49c81bb7-a6fa-45b7-8ce6-90e18146eb13] [Audit] Executing Action: AddsEats.Api.Controllers.MenuItemController.GetById (AddsEats.Api) with Arguments: {"id":1}
 ```
-When calling `POST /api/order` with a JSON payload:
+When calling `POST /api/orders` with a JSON payload:
 ```text
 info: AddsEats.Api.Filters.AuditActionFilter[0]
-      [a129ef60-8488-4660-802f-b4270b20a3bc] [Audit] Executing Action: AddsEats.Api.Controllers.OrderController.CreateOrder (AddsEats.Api) with Arguments: {"createOrderDto":{"restaurantId":1,"menuItemId":1,"customerName":"Abebe Bikila","customerPhone":"+251911223344","deliveryAddress":"Bole, Addis Ababa","quantity":2,"totalAmount":500.0}}
+      [a129ef60-8488-4660-802f-b4270b20a3bc] [Audit] Executing Action: AddsEats.Api.Controllers.OrderController.CreateOrder (AddsEats.Api) with Arguments: {"createOrderDto":{"restaurantId":1,"customerName":"Abebe Bikila","customerPhone":"+251911223344","deliveryAddress":"Bole, Addis Ababa","items":[{"menuItemId":1,"quantity":2},{"menuItemId":3,"quantity":1}]}}
 ```
 Notice that `AuditActionFilter` has access to the actual deserialized C# object `createOrderDto` with all strongly-typed values already bound, which middleware can never inspect without duplicating model binding.
 
+---
 
+## Exercise 8: Final Pipeline Walkthrough
+
+The completed pipeline in [`Program.cs`](file:///home/bonsa/Documents/dotnet-backend/AddsEats.Api/Program.cs) runs in this order:
+
+```text
+CorrelationId -> RequestTiming -> ExceptionHandling -> ScopedServiceExperiment (dev)
+-> Swagger (dev) -> HttpsRedirection -> Authentication -> Authorization
+-> /admin branch -> MapControllers -> diagnostics map (dev)
+```
+
+Key ordering decisions:
+
+1. **`UseCorrelationId()` first** so every later log and error response can be tied to one trace.
+2. **`UseRequestTiming()` second, but outside `UseExceptionHandling()`** so the timer observes the final `500` produced for an unhandled exception instead of logging the default `200`.
+3. **`UseExceptionHandling()` before business endpoints** so controllers can throw without leaking implementation details or breaking the `Error` JSON contract.
+4. **`UseAuthentication()` before `UseAuthorization()`** so endpoint policies and the `/admin` branch have a populated `HttpContext.User`.
+5. **`/admin` branch after authorization** adds `X-Api-Key` and then requires an authenticated `Admin` role, so public routes are unaffected.
+6. **Development diagnostics** (`/api/diagnostics/slow` and the concurrency demo) are mapped only in Development; the concurrency middleware also passes through unchanged outside Development.
+
+Observed verification:
+
+```text
+GET /api/restaurants                     -> 401 without token
+POST /api/auth/login                    -> 200 + JWT
+GET /api/restaurants/active (verified)   -> 200
+GET /api/restaurants/active (unverified) -> 403
+GET /api/orders/1 as non-owner           -> 403
+GET /admin (no key)                     -> 401 API key middleware
+GET /admin (key, no JWT)                -> 401 branch handler
+GET /admin (key + Customer JWT)         -> 403 Admin role required
+GET /admin (key + Admin JWT)            -> 200
+```

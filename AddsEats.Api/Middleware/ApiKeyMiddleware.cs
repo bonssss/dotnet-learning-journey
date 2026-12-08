@@ -13,7 +13,9 @@ public class ApiKeyMiddleware
     public ApiKeyMiddleware(RequestDelegate next, IConfiguration configuration)
     {
         _next = next;
-        _configuredApiKey = configuration["AdminApiKey"] ?? "addseats-admin-secret-key";
+        _configuredApiKey = configuration["Admin:ApiKey"]
+            ?? throw new InvalidOperationException(
+                "Admin:ApiKey is not configured. Set it with user-secrets or the Admin__ApiKey environment variable.");
     }
 
     public async Task InvokeAsync(HttpContext context)

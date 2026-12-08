@@ -1,96 +1,140 @@
+using AddsEats.Api.Common;
+using AddsEats.Api.Constants;
 using AddsEats.Api.DTOs;
-using AddsEats.Api.Mappers;
-using AddsEats.Api.Models;
 using AddsEats.Api.Services.RestaurantServices;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
-namespace AddsEats.Api.Controllers
+namespace AddsEats.Api.Controllers;
+
+/// <summary>
+/// Discover restaurants, browse menus, and manage the restaurant catalog (Admin).
+/// </summary>
+[ApiController]
+[Authorize]
+[Route("api/restaurants")]
+[Produces("application/json")]
+public class RestaurantController(IRestaurantServices restaurantServices) : ControllerBase
 {
     /// <summary>
-    /// Discover restaurants, filter them by address, and browse their menus.
+    /// Returns a paginated, searchable list of restaurants.
     /// </summary>
-    [ApiController]
-    [Route("api/[controller]")]
-    [Produces("application/json")]
-    public class RestaurantController : ControllerBase
+    [HttpGet]
+    [ProducesResponseType(typeof(PaginatedResult<RestaurantDTO>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PaginatedResult<RestaurantDTO>>> GetRestaurants(
+        [FromQuery] RestaurantQuery query,
+        CancellationToken cancellationToken)
     {
-        private readonly IRestaurantServices _restaurantServices;
+        return Ok(await restaurantServices.GetAllAsync(query, cancellationToken));
+    }
 
-        public RestaurantController(IRestaurantServices restaurantServices)
+    /// <summary>
+    /// Returns all restaurants that are currently open for orders.
+    /// </summary>
+    // [Authorize(Policy = "VerifiedCustomer")]
+    [HttpGet("active")]
+    [ProducesResponseType(typeof(List<RestaurantDTO>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<List<RestaurantDTO>>> GetActiveRestaurants(
+        CancellationToken cancellationToken)
+    {
+        return Ok(await restaurantServices.GetActiveAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Returns a single restaurant by its id.
+    /// </summary>
+    [HttpGet("{id:int}")]
+    [ProducesResponseType(typeof(RestaurantDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RestaurantDTO>> GetRestaurantById(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var restaurant = await restaurantServices.GetByIdAsync(id, cancellationToken);
+        if (restaurant is null)
         {
-            _restaurantServices = restaurantServices;
+            return NotFound(new Error("RestaurantNotFound", $"Restaurant with ID {id} was not found.", 404));
         }
 
-        /// <summary>
-        /// Returns a paginated list of restaurants, optionally filtered by address.
-        /// </summary>
-        /// <param name="restaurantQuery">Pagination (<c>page</c>, <c>pageSize</c>) and optional <c>address</c> filter.</param>
-        /// <returns>A page of restaurant summaries with pagination metadata.</returns>
-        /// <response code="200">The requested page was returned.</response>
-        [Authorize]
-        [HttpGet]
-        [ProducesResponseType(typeof(PaginatedResult<RestaurantDTO>), StatusCodes.Status200OK)]
-        public ActionResult<PaginatedResult<RestaurantDTO>> GetRestaurants([FromQuery] RestaurantQuery restaurantQuery)
+        return Ok(restaurant);
+    }
+
+    /// <summary>
+    /// Returns the menu items offered by a specific restaurant.
+    /// </summary>
+    [HttpGet("{id:int}/menu")]
+    [ProducesResponseType(typeof(List<MenuItemDTO>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<List<MenuItemDTO>>> GetRestaurantMenu(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var menu = await restaurantServices.GetMenuAsync(id, cancellationToken);
+        if (menu is null)
         {
-            var result = _restaurantServices.GetAll(restaurantQuery);
-            return Ok(result);
+            return NotFound(new Error("RestaurantNotFound", $"Restaurant with ID {id} was not found.", 404));
         }
 
-        /// <summary>
-        /// Returns a single restaurant by its id.
-        /// </summary>
-        /// <param name="id">The restaurant id.</param>
-        /// <returns>The restaurant summary.</returns>
-        /// <response code="200">The restaurant was found.</response>
-        /// <response code="404">No restaurant exists with the given id.</response>
-        [HttpGet("{id}")]
-        [ProducesResponseType(typeof(RestaurantDTO), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public ActionResult<RestaurantDTO> GetRestaurantById(int id)
+        return Ok(menu);
+    }
+
+    /// <summary>
+    /// Creates a restaurant. Requires the Admin role.
+    /// </summary>
+    [Authorize(Roles = Roles.Admin)]
+    [HttpPost]
+    [ProducesResponseType(typeof(RestaurantDTO), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<RestaurantDTO>> CreateRestaurant(
+        [FromBody] CreateRestaurantDTO request,
+        CancellationToken cancellationToken)
+    {
+        var result = await restaurantServices.CreateAsync(request, cancellationToken);
+        if (!result.IsSuccess)
         {
-            var restaurant = _restaurantServices.GetById(id);
-            if (restaurant == null)
-            {
-                return NotFound();
-            }
-            return Ok(restaurant);
+            return StatusCode(result.Error!.StatusCode, result.Error);
         }
 
-        /// <summary>
-        /// Returns the menu items offered by a specific restaurant.
-        /// </summary>
-        /// <param name="id">The restaurant id.</param>
-        /// <returns>The restaurant's menu, including VAT-inclusive prices.</returns>
-        /// <response code="200">The menu was returned.</response>
-        /// <response code="404">No restaurant exists with the given id.</response>
-        [HttpGet("{id}/menu")]
-        [ProducesResponseType(typeof(List<MenuItem>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public ActionResult<List<MenuItem>> GetRestaurantMenu(int id)
-        {
-            var menu = _restaurantServices.GetMenuByRestaurantId(id);
-            if (menu == null)
-            {
-                return NotFound($"Restaurant with ID {id} was not found.");
-            }
+        return CreatedAtAction(nameof(GetRestaurantById), new { id = result.Value!.Id }, result.Value);
+    }
 
-            return Ok(menu);
+    /// <summary>
+    /// Replaces a restaurant. Requires the Admin role.
+    /// </summary>
+    [Authorize(Roles = Roles.Admin)]
+    [HttpPut("{id:int}")]
+    [ProducesResponseType(typeof(RestaurantDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RestaurantDTO>> UpdateRestaurant(
+        int id,
+        [FromBody] UpdateRestaurantDTO request,
+        CancellationToken cancellationToken)
+    {
+        var result = await restaurantServices.UpdateAsync(id, request, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.Error!.StatusCode, result.Error);
         }
 
-        /// <summary>
-        /// Returns all restaurants that are currently open for orders.
-        /// </summary>
-        /// <returns>A list of active restaurant summaries.</returns>
-        /// <response code="200">The active restaurants were returned.</response>
-        [Authorize(Policy = "VerifiedCustomer")]
-        // [Authorize(Roles = "Customer")]
-        [HttpGet("active")]
-        [ProducesResponseType(typeof(List<RestaurantDTO>), StatusCodes.Status200OK)]
-        public ActionResult<List<RestaurantDTO>> GetActiveRestaurants()
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Soft-deletes a restaurant and its menu items. Requires the Admin role.
+    /// </summary>
+    [Authorize(Roles = Roles.Admin)]
+    [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteRestaurant(int id, CancellationToken cancellationToken)
+    {
+        var result = await restaurantServices.DeleteAsync(id, cancellationToken);
+        if (!result.IsSuccess)
         {
-            var restaurantsDTO = _restaurantServices.GetAllActiveRestaurants();
-            return Ok(restaurantsDTO);
+            return StatusCode(result.Error!.StatusCode, result.Error);
         }
+
+        return NoContent();
     }
 }

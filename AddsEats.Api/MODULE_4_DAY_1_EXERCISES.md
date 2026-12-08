@@ -44,7 +44,7 @@ Using **Request #2 (`POST /api/auth/login`)** from Exercise 2:
 
 ## Exercise 4: Hand-Written HTTP Request
 
-Creating an order for **two portions** of **menu item 7** at **restaurant 14** in **Bole**, paid by **TeleBirr**:
+Creating an order for **two portions** of **menu item 1** and **one portion** of **menu item 3** at **restaurant 1** in **Bole**:
 
 ```http
 POST /api/orders HTTP/1.1
@@ -54,11 +54,14 @@ Accept: application/json
 Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example-token
 
 {
-  "restaurantId": 14,
-  "menuItemId": 7,
-  "quantity": 2,
+  "restaurantId": 1,
+  "customerName": "Abebe Bikila",
+  "customerPhone": "+251911223344",
   "deliveryAddress": "Bole, Addis Ababa",
-  "paymentMethod": "TeleBirr"
+  "items": [
+    { "menuItemId": 1, "quantity": 2 },
+    { "menuItemId": 3, "quantity": 1 }
+  ]
 }
 ```
 

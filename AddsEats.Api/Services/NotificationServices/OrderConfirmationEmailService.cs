@@ -1,5 +1,5 @@
 using System.Globalization;
-using AddsEats.Api.DTOs;
+using AddsEats.Api.Models;
 
 namespace AddsEats.Api.Services.NotificationServices;
 
@@ -20,22 +20,36 @@ public class OrderConfirmationEmailService
         _renderer = renderer;
     }
 
+    /// <summary>
+    /// Sends a confirmation for an existing order. The recipient is resolved by the
+    /// caller from the authenticated customer, never from request body data.
+    /// </summary>
     /// <returns>The identifier of the sent message (the draft file name for the development sender).</returns>
-    public async Task<string> SendOrderConfirmationAsync(OrderConfirmationEmailDTO request, CancellationToken cancellationToken)
+    public async Task<string> SendOrderConfirmationAsync(
+        Order order,
+        string to,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(order);
+
+        if (string.IsNullOrWhiteSpace(to))
+        {
+            throw new ArgumentException("A recipient email address is required.", nameof(to));
+        }
+
         var values = new Dictionary<string, string>
         {
-            ["CustomerName"] = request.CustomerName,
-            ["OrderId"] = request.OrderId.ToString(CultureInfo.InvariantCulture),
-            ["TotalAmount"] = request.TotalAmount.ToString("N2", CultureInfo.InvariantCulture) + " ETB",
+            ["CustomerName"] = order.CustomerName,
+            ["OrderId"] = order.Id.ToString(CultureInfo.InvariantCulture),
+            ["TotalAmount"] = order.TotalAmount.ToString("N2", CultureInfo.InvariantCulture) + " ETB",
         };
 
         var plainBody = await _renderer.RenderPlainAsync(TemplateName, values, cancellationToken);
         var htmlBody = await _renderer.RenderHtmlAsync(TemplateName, values, cancellationToken);
 
-        var message = new Models.EmailMessage(
-            request.To,
-            $"Order #{request.OrderId} confirmed",
+        var message = new EmailMessage(
+            to,
+            $"Order #{order.Id} confirmed",
             plainBody,
             htmlBody);
 

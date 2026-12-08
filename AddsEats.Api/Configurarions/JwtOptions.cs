@@ -9,5 +9,10 @@ namespace AddsEats.Api.Configurarions
         /// </summary>
         public string SigningKey { get; set; } = string.Empty;
         public int ExpiryMinutes { get; set; } = 30;
+
+        /// <summary>
+        /// Lifetime of a refresh token in days.
+        /// </summary>
+        public int RefreshTokenExpiryDays { get; set; } = 30;
     }
 }

@@ -7,13 +7,15 @@ public static class RestaurantMapper
 {
     public static RestaurantDTO ToRestaurantDTO(this Restaurant restaurant)
     {
-        return new RestaurantDTO
-        (
+        return new RestaurantDTO(
             restaurant.Id,
             restaurant.Name,
+            restaurant.Description,
             restaurant.Address,
             restaurant.Phone,
-            restaurant.IsActive
-        );
+            restaurant.ImageUrl,
+            restaurant.IsActive,
+            restaurant.CreatedAtUtc,
+            restaurant.UpdatedAtUtc);
     }
 }

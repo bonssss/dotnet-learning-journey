@@ -1,124 +1,551 @@
-@AddsEats.Api_HostAddress = http://localhost:5187
+@host = http://localhost:5187
 
-### Get all restaurants (with optional pagination and filtering)
-GET {{AddsEats.Api_HostAddress}}/api/restaurant?page=1&pageSize=10
+# ---- How to use ----
+# 1. Run the API:            dotnet run
+# 2. Send the login requests and copy the returned accessToken / refreshToken below.
+# 3. For admin requests, also copy the Admin API key printed at startup
+#    (or the one you configured in Admin:ApiKey).
+#
+# Demo accounts:
+#   Verified customer:   0911111111 / 123456
+#   Unverified customer: 0922222222 / 123456
+#   Admin:               0900000000 / 123456
+#
+# The database is created and seeded automatically on first run.
+# Reset it with: rm -f addseats.db addseats.db-shm addseats.db-wal
+
+@accessToken = paste-access-token-here
+@refreshToken = paste-refresh-token-here
+@adminAccessToken = paste-admin-access-token-here
+@adminApiKey = paste-admin-api-key-here
+
+# =========================================================
+# AUTH
+# =========================================================
+
+### Register a new customer
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "New Customer",
+  "email": "new.customer@example.com",
+  "phoneNumber": "0933333333",
+  "password": "secret123"
+}
+
+###
+
+### Login (verified customer)
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "0911111111",
+  "password": "123456"
+}
+
+###
+
+### Login (unverified customer)
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "0922222222",
+  "password": "123456"
+}
+
+###
+
+### Login (admin)
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "phoneNumber": "0900000000",
+  "password": "123456"
+}
+
+###
+
+### Refresh a token pair (the old refresh token is revoked)
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}
+
+###
+
+### Logout (revokes the refresh token; always returns 204)
+POST {{host}}/api/auth/logout
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}
+
+###
+
+### Current profile
+GET {{host}}/api/auth/me
 Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Update profile
+PUT {{host}}/api/auth/me
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "fullName": "Updated Name",
+  "email": "updated@example.com",
+  "phoneNumber": "0911111111"
+}
+
+###
+
+### Change password (revokes all refresh tokens)
+POST {{host}}/api/auth/change-password
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "currentPassword": "123456",
+  "newPassword": "new-secret-123"
+}
+
+### =========================================================
+### RESTAURANTS
+### =========================================================
+
+### List restaurants (pagination + sorting)
+GET {{host}}/api/restaurants?page=1&pageSize=10&sortBy=name&sortDirection=asc
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Search restaurants
+GET {{host}}/api/restaurants?search=bole
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Filter by address (case-insensitive)
+GET {{host}}/api/restaurants?address=bole
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Filter by active flag
+GET {{host}}/api/restaurants?isActive=true
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Invalid pagination (400 ValidationFailed)
+GET {{host}}/api/restaurants?page=0
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Active restaurants (VerifiedCustomer policy: verified customer only)
+GET {{host}}/api/restaurants/active
+Accept: application/json
+Authorization: Bearer {{accessToken}}
 
 ###
 
 ### Get restaurant by ID
-GET {{AddsEats.Api_HostAddress}}/api/restaurant/1
+GET {{host}}/api/restaurants/1
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
 ###
 
 ### Get menu of a specific restaurant
-GET {{AddsEats.Api_HostAddress}}/api/restaurant/1/menu
+GET {{host}}/api/restaurants/1/menu
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
 ###
 
-### Get menu of non-existent restaurant (returns 404)
-GET {{AddsEats.Api_HostAddress}}/api/restaurant/999/menu
+### Missing restaurant (404)
+GET {{host}}/api/restaurants/9999
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
 ###
 
-### Get all menu items
-GET {{AddsEats.Api_HostAddress}}/api/v1/menuitem
-Accept: application/json
-
-###
-
-### Get menu item by ID
-GET {{AddsEats.Api_HostAddress}}/api/v1/menuitem/1
-Accept: application/json
-
-###
-
-### Create an Order (Success: 201 Created)
-POST {{AddsEats.Api_HostAddress}}/api/order
+### Create restaurant (Admin only; customer gets 403)
+POST {{host}}/api/restaurants
 Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "name": "Test Kitchen",
+  "description": "Opened for API testing",
+  "address": "Kazanchis",
+  "phone": "555-0000",
+  "imageUrl": null,
+  "isActive": true
+}
+
+###
+
+### Replace restaurant (Admin only)
+PUT {{host}}/api/restaurants/13
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "name": "Test Kitchen Updated",
+  "description": "Updated description",
+  "address": "Kazanchis",
+  "phone": "555-0001",
+  "imageUrl": null,
+  "isActive": false
+}
+
+###
+
+### Soft-delete restaurant and its menu (Admin only)
+DELETE {{host}}/api/restaurants/13
+Authorization: Bearer {{adminAccessToken}}
+
+### =========================================================
+### MENU ITEMS
+### =========================================================
+
+### List menu items (filter + sort + pagination)
+GET {{host}}/api/menuitems?restaurantId=1&sortBy=price&sortDirection=asc&page=1&pageSize=10
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Search menu items by name/description
+GET {{host}}/api/menuitems?search=doro
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Get menu item by ID (includes priceWithVat)
+GET {{host}}/api/menuitems/1
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Create menu item (Admin only)
+POST {{host}}/api/menuitems
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
 
 {
   "restaurantId": 1,
-  "menuItemId": 1,
+  "name": "Test Dish",
+  "description": "Temporary test dish",
+  "price": 99.5,
+  "category": "Test",
+  "isAvailable": true
+}
+
+###
+
+### Duplicate name in the same restaurant (409 Conflict)
+POST {{host}}/api/menuitems
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "restaurantId": 1,
+  "name": "Test Dish",
+  "description": "Duplicate",
+  "price": 10,
+  "category": "Test",
+  "isAvailable": true
+}
+
+###
+
+### Replace menu item (Admin only)
+PUT {{host}}/api/menuitems/15
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "name": "Test Dish Updated",
+  "description": "Updated",
+  "price": 109.5,
+  "category": "Test",
+  "isAvailable": true
+}
+
+###
+
+### Soft-delete menu item (Admin only)
+DELETE {{host}}/api/menuitems/15
+Authorization: Bearer {{adminAccessToken}}
+
+### =========================================================
+### ORDERS
+### =========================================================
+
+### Create a multi-item order (server computes the total; sends confirmation email)
+POST {{host}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "restaurantId": 1,
   "customerName": "Abebe Bikila",
   "customerPhone": "+251911223344",
   "deliveryAddress": "Bole, Addis Ababa",
-  "quantity": 2
+  "items": [
+    { "menuItemId": 1, "quantity": 2 },
+    { "menuItemId": 3, "quantity": 1 }
+  ]
 }
 
 ###
 
-### Create an Order - Validation Failure (400 Bad Request: missing fields, quantity 0)
-POST {{AddsEats.Api_HostAddress}}/api/order
+### Empty items (400 ValidationFailed)
+POST {{host}}/api/orders
 Content-Type: application/json
+Authorization: Bearer {{accessToken}}
 
 {
-  "restaurantId": 0,
-  "menuItemId": 0,
-  "customerName": "",
-  "customerPhone": "invalid-phone",
-  "deliveryAddress": "",
-  "quantity": 0
+  "restaurantId": 1,
+  "customerName": "Abebe Bikila",
+  "customerPhone": "+251911223344",
+  "deliveryAddress": "Bole, Addis Ababa",
+  "items": []
 }
 
 ###
 
-### Create an Order - Restaurant Not Found (404 Not Found)
-POST {{AddsEats.Api_HostAddress}}/api/order
+### Invalid phone (400 ValidationFailed)
+POST {{host}}/api/orders
 Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "restaurantId": 1,
+  "customerName": "Abebe Bikila",
+  "customerPhone": "invalid-phone",
+  "deliveryAddress": "Bole, Addis Ababa",
+  "items": [
+    { "menuItemId": 1, "quantity": 1 }
+  ]
+}
+
+###
+
+### Restaurant not found (404)
+POST {{host}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
 
 {
   "restaurantId": 9999,
-  "menuItemId": 1,
   "customerName": "Abebe Bikila",
   "customerPhone": "+251911223344",
   "deliveryAddress": "Bole, Addis Ababa",
-  "quantity": 1
+  "items": [
+    { "menuItemId": 1, "quantity": 1 }
+  ]
 }
 
 ###
 
-### Create an Order - Inactive Restaurant (400 Bad Request)
-POST {{AddsEats.Api_HostAddress}}/api/order
+### Inactive restaurant (400)
+POST {{host}}/api/orders
 Content-Type: application/json
+Authorization: Bearer {{accessToken}}
 
 {
   "restaurantId": 2,
-  "menuItemId": 4,
   "customerName": "Abebe Bikila",
   "customerPhone": "+251911223344",
   "deliveryAddress": "Ayat, Addis Ababa",
-  "quantity": 1
+  "items": [
+    { "menuItemId": 4, "quantity": 1 }
+  ]
 }
 
 ###
 
-### Create an Order - Menu Item Does Not Belong To Restaurant (400 Bad Request)
-POST {{AddsEats.Api_HostAddress}}/api/order
+### Menu item from another restaurant (404)
+POST {{host}}/api/orders
 Content-Type: application/json
+Authorization: Bearer {{accessToken}}
 
 {
   "restaurantId": 1,
-  "menuItemId": 4,
   "customerName": "Abebe Bikila",
   "customerPhone": "+251911223344",
   "deliveryAddress": "Bole, Addis Ababa",
-  "quantity": 1
+  "items": [
+    { "menuItemId": 4, "quantity": 1 }
+  ]
 }
 
 ###
 
-### Get Order by ID (Success: 200 OK)
-GET {{AddsEats.Api_HostAddress}}/api/order/1
+### List own orders (Admin sees every order)
+GET {{host}}/api/orders?page=1&pageSize=10
 Accept: application/json
+Authorization: Bearer {{accessToken}}
 
 ###
 
-### Get Non-Existent Order (404 Not Found)
-GET {{AddsEats.Api_HostAddress}}/api/order/9999
+### Filter orders by status
+GET {{host}}/api/orders?status=Cancelled
 Accept: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+###
+
+### Get order by ID (owner or admin; otherwise 403)
+GET {{host}}/api/orders/1
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Move order status (Admin only)
+PATCH {{host}}/api/orders/1/status
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "status": "Confirmed"
+}
+
+###
+
+### Invalid transition (400)
+PATCH {{host}}/api/orders/1/status
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "status": "Delivered"
+}
+
+###
+
+### Cancel own order (owner or admin)
+POST {{host}}/api/orders/1/cancel
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+### =========================================================
+### ADMIN USERS
+### =========================================================
+
+### List users (Admin only)
+GET {{host}}/api/admin/users?page=1&pageSize=10
+Accept: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+###
+
+### Get one user (Admin only)
+GET {{host}}/api/admin/users/2
+Accept: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+###
+
+### Verify/unverify a user (Admin only)
+PUT {{host}}/api/admin/users/2/verification
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "isVerified": true
+}
+
+###
+
+### Change a user's role (Admin only)
+PUT {{host}}/api/admin/users/2/role
+Content-Type: application/json
+Authorization: Bearer {{adminAccessToken}}
+
+{
+  "role": "Customer"
+}
+
+### =========================================================
+### FILES
+### =========================================================
+
+### Upload an image (JPEG/PNG/GIF/WebP, max 10 MB)
+POST {{host}}/api/files
+Authorization: Bearer {{accessToken}}
+Content-Type: multipart/form-data; boundary=AddsEatsBoundary
+
+--AddsEatsBoundary
+Content-Disposition: form-data; name="file"; filename="sample.jpg"
+Content-Type: image/jpeg
+
+< ./sample.jpg
+--AddsEatsBoundary--
+
+###
+
+### List your uploads
+GET {{host}}/api/files?page=1&pageSize=10
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Fetch an uploaded image by its returned file name
+GET {{host}}/api/files/PASTE_FILE_NAME_HERE
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Delete your file (Admin may delete any file)
+DELETE {{host}}/api/files/PASTE_FILE_NAME_HERE
+Authorization: Bearer {{accessToken}}
+
+### =========================================================
+### EMAIL
+### =========================================================
+
+### Re-send your own order-confirmation email
+POST {{host}}/api/email/orders/1/confirmation
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+### =========================================================
+### ADMIN BRANCH & DIAGNOSTICS
+### =========================================================
+
+### Admin area (requires both X-Api-Key and an Admin bearer token)
+GET {{host}}/admin
+X-Api-Key: {{adminApiKey}}
+Authorization: Bearer {{adminAccessToken}}
+
+###
+
+### Development diagnostics (not available outside Development)
+GET {{host}}/api/diagnostics/slow
+Authorization: Bearer {{accessToken}}
 
 ###

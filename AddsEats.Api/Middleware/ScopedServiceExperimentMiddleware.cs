@@ -1,6 +1,7 @@
 namespace AddsEats.Api.Middleware;
 
 using AddsEats.Api.Services.Diagnostics;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using System.Threading.Tasks;
 
@@ -20,8 +21,19 @@ public class ScopedServiceExperimentMiddleware
     }
 
     // CORRECT: Scoped services injected into InvokeAsync are resolved per-request from context.RequestServices.
-    public async Task InvokeAsync(HttpContext context, IScopedStateService scopedService)
+    public async Task InvokeAsync(
+        HttpContext context,
+        IScopedStateService scopedService,
+        IWebHostEnvironment environment)
     {
+        // This diagnostic endpoint intentionally bypasses authentication, so keep it
+        // out of production entirely.
+        if (!environment.IsDevelopment())
+        {
+            await _next(context);
+            return;
+        }
+
         if (context.Request.Path.StartsWithSegments("/api/diagnostics/concurrency-test"))
         {
             var client = context.Request.Query["client"].ToString();

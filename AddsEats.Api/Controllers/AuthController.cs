@@ -1,80 +1,178 @@
-using AddsEats.Api.Configurarions;
+using System.Security.Claims;
+using AddsEats.Api.Common;
 using AddsEats.Api.DTOs;
-using AddsEats.Api.Models;
+using AddsEats.Api.Mappers;
 using AddsEats.Api.Services;
 using AddsEats.Api.Services.UserServices;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace AddsEats.Api.Controllers;
 
 /// <summary>
-/// Authentication endpoints for the demo user store.
+/// Registration, login, refresh-token rotation, logout, and profile management.
 /// </summary>
 [ApiController]
 [Route("api/auth")]
 [Produces("application/json")]
-public class AuthController : ControllerBase
+public class AuthController(AuthService authService, UserService userService) : ControllerBase
 {
-    private readonly DemoUserServices _demoUserServices;
-    private readonly IPasswordHasher<User> _passwordHasher;
-    private readonly AuthService _authService;
-    private readonly JwtOptions _jwtOptions;
-
-    public AuthController(
-        DemoUserServices demoUserServices,
-        IPasswordHasher<User> passwordHasher,
-        AuthService authService,
-        IOptions<JwtOptions> jwtOptions)
+    /// <summary>
+    /// Creates a new customer account and returns an access/refresh token pair.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("register")]
+    [ProducesResponseType(typeof(AuthResponseDTO), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Register(
+        [FromBody] RegisterDTO request,
+        CancellationToken cancellationToken)
     {
-        _demoUserServices = demoUserServices;
-        _passwordHasher = passwordHasher;
-        _authService = authService;
-        _jwtOptions = jwtOptions.Value;
+        var result = await authService.RegisterAsync(request, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.Error!.StatusCode, result.Error);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, result.Value);
     }
 
     /// <summary>
-    /// Logs in a demo user and returns a signed JWT access token.
+    /// Logs in with a phone number and password and returns a fresh token pair.
     /// </summary>
-    /// <param name="request">Phone number and password of the demo user.</param>
-    /// <returns>A bearer token with its expiry time.</returns>
-    /// <response code="200">Authentication succeeded.</response>
-    /// <response code="400">The request is invalid or the credentials are wrong.</response>
     [AllowAnonymous]
     [HttpPost("login")]
-    [ProducesResponseType(typeof(LoginResponseDTO), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Login([FromBody] LoginDTO request)
+    [ProducesResponseType(typeof(AuthResponseDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Login(
+        [FromBody] LoginDTO request,
+        CancellationToken cancellationToken)
     {
-        if (!ModelState.IsValid)
+        var result = await authService.LoginAsync(request, cancellationToken);
+        if (!result.IsSuccess)
         {
-            return BadRequest(new { message = "Invalid request" });
+            return StatusCode(result.Error!.StatusCode, result.Error);
         }
 
-        var user = await _demoUserServices.GetByPhoneNumberAsync(request.PhoneNumber);
-        if (user == null)
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Exchanges a valid refresh token for a new token pair. The old token is revoked.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("refresh")]
+    [ProducesResponseType(typeof(AuthResponseDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Refresh(
+        [FromBody] RefreshTokenRequestDTO request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.RefreshAsync(request.RefreshToken, cancellationToken);
+        if (!result.IsSuccess)
         {
-            return Unauthorized(new { message = "Invalid credentials" });
+            return StatusCode(result.Error!.StatusCode, result.Error);
         }
 
-        var result = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
-        if (result == PasswordVerificationResult.Failed)
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Revokes a refresh token. Returns 204 even when the token was already invalid.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(
+        [FromBody] RefreshTokenRequestDTO request,
+        CancellationToken cancellationToken)
+    {
+        await authService.LogoutAsync(request.RefreshToken, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Returns the authenticated user's profile.
+    /// </summary>
+    [Authorize]
+    [HttpGet("me")]
+    [ProducesResponseType(typeof(UserProfileDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<UserProfileDTO>> GetProfile(CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
         {
-            return Unauthorized(new { message = "Invalid credentials" });
+            return Unauthorized(new Error("Unauthorized", "A valid user token is required.", 401));
         }
 
-        if (result == PasswordVerificationResult.SuccessRehashNeeded)
+        var user = await userService.GetByIdAsync(userId.Value, cancellationToken);
+        if (user is null)
         {
-            user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
+            return Unauthorized(new Error("Unauthorized", "The user no longer exists.", 401));
         }
 
-        var token = _authService.CreateAccessToken(user);
-        return Ok(new LoginResponseDTO
+        return Ok(user.ToUserProfileDTO());
+    }
+
+    /// <summary>
+    /// Updates the authenticated user's name, email, and phone number.
+    /// </summary>
+    [Authorize]
+    [HttpPut("me")]
+    [ProducesResponseType(typeof(UserProfileDTO), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<UserProfileDTO>> UpdateProfile(
+        [FromBody] UpdateProfileDTO request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
         {
-            AccessToken = token,
-            ExpiresAtUtc = DateTime.UtcNow.AddMinutes(_jwtOptions.ExpiryMinutes)
-        });
+            return Unauthorized(new Error("Unauthorized", "A valid user token is required.", 401));
+        }
+
+        var result = await userService.UpdateProfileAsync(userId.Value, request, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.Error!.StatusCode, result.Error);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Changes the authenticated user's password and revokes all refresh tokens.
+    /// </summary>
+    [Authorize]
+    [HttpPost("change-password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(Error), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ChangePasswordDTO request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null)
+        {
+            return Unauthorized(new Error("Unauthorized", "A valid user token is required.", 401));
+        }
+
+        var result = await authService.ChangePasswordAsync(userId.Value, request, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return StatusCode(result.Error!.StatusCode, result.Error);
+        }
+
+        return NoContent();
+    }
+
+    private int? GetCurrentUserId()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub");
+
+        return int.TryParse(value, out var id) ? id : null;
     }
 }

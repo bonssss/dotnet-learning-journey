@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace AddsEats.Api.Models;
 
 /// <summary>
@@ -5,24 +7,14 @@ namespace AddsEats.Api.Models;
 /// </summary>
 public class MenuItem
 {
-    /// <summary>
-    /// Unique menu item id.
-    /// </summary>
     public int Id { get; set; }
 
-    /// <summary>
-    /// Id of the restaurant that owns this item.
-    /// </summary>
     public int RestaurantId { get; set; }
 
-    /// <summary>
-    /// Dish name.
-    /// </summary>
+    public Restaurant Restaurant { get; set; } = null!;
+
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Short description of the dish.
-    /// </summary>
     public string Description { get; set; } = string.Empty;
 
     /// <summary>
@@ -30,13 +22,25 @@ public class MenuItem
     /// </summary>
     public decimal Price { get; set; }
 
-    /// <summary>
-    /// Category, e.g. main course or drink.
-    /// </summary>
     public string Category { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether the item can currently be ordered.
+    /// </summary>
+    public bool IsAvailable { get; set; } = true;
+
+    /// <summary>
+    /// Soft-delete marker so historical orders keep their references.
+    /// </summary>
+    public bool IsDeleted { get; set; }
+
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
     /// <summary>
     /// Price with VAT included, calculated as <c>Price * 1.15</c>.
     /// </summary>
-    public decimal PriceWithVat => Price * 1.15m;
+    [NotMapped]
+    public decimal PriceWithVat => Math.Round(Price * 1.15m, 2);
 }

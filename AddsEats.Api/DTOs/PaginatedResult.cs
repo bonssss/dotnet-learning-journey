@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AddsEats.Api.DTOs;
 
 /// <summary>
@@ -17,14 +19,16 @@ public class PaginatedResult<T>
     public int Page { get; set; } = 1;
 
     /// <summary>
-    /// Alias of <see cref="Page"/> kept for backwards compatibility.
+    /// Alias of <see cref="Page"/> kept for source compatibility. It is not serialized
+    /// so the response contains only one page-number field.
     /// </summary>
+    [JsonIgnore]
     public int CurrentPage { get => Page; set => Page = value; }
 
     /// <summary>
     /// Requested number of items per page.
     /// </summary>
-    public int PageSize { get; set; } = 3;
+    public int PageSize { get; set; } = 10;
 
     /// <summary>
     /// Total number of matching items across all pages.

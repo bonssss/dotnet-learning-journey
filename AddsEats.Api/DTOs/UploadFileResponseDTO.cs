@@ -1,7 +1,11 @@
 namespace AddsEats.Api.DTOs;
 
-public class UploadFileResponseDTO
-{
-    public string FileName { get; set; } = string.Empty;
-    
-}
+/// <summary>
+/// Returned after a successful upload.
+/// </summary>
+public record UploadFileResponseDTO(
+    int Id,
+    string FileName,
+    string ContentType,
+    long SizeBytes,
+    string Url);
